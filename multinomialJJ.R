@@ -1,7 +1,7 @@
 # Data wrangling ---------------------------------------------------------
 
 if (!require("pacman")) install.packages("pacman", repos="http://cran.r-project.org")
-pacman::p_load(tidyverse, multinomialTS, forecast, mgcv, future, furrr, ggtext, patchwork)
+pacman::p_load(tidyverse, multinomialTS, forecast, mgcv, future, furrr, marquee, patchwork)
 
 sunfish_pollen <- read_csv("./data/Sunfish_585_pollen_counts_bchron062722B_cleaned.csv")
 sunfish_combined <- read_csv("./data/Sunfish_dataset.csv")
@@ -304,7 +304,7 @@ Tsample <- which(rowSums(Y) != 0)
 
 # set up X with temp
 X <- sunfish_all_interp |>
-  select(mean_ll, mean_ns_temp) |>
+  select(mean_ll, mean_ns_temp, beech_d13, hem_d13) |>
   as.matrix() |>
   scale()
 
@@ -452,7 +452,7 @@ lapply(mods, coef)
 future::plan(strategy = multisession, workers = length(mods))
 
 
-res <- furrr::future_map(mods, multinomialTS::boot.mnTS, rep = 1000,
+res <- furrr::future_map(mods, multinomialTS::boot, rep = 1000,
                          .options = furrr_options(seed = 1984))
 saveRDS(res, "./results/sunfish_mnts_bootstraps_1000.rds")
 end_time <- Sys.time()
@@ -462,10 +462,11 @@ end_time - start_time
 ## Bootstrap plotting B ---------------------------------------------------
 
 res <- readRDS("./results/sunfish_mnts_bootstraps_1000.rds")
+
 X_names_list <- c(
   mean_ll ="Lake level",
-  beech_d13 = "Beech <i>&delta;</i><sup>13</sup>C",
-  hem_d13 = "Hemlock <i>&delta;</i><sup>13</sup>C",
+  beech_d13 = "Beech *\u03b4*{.sup 13}C",
+  hem_d13 = "Hemlock *\u03b4*{.sup 13}C",
   mean_ns_temp ="Temperature"
 )
 
@@ -502,17 +503,19 @@ mods_boot_table <- mods_boot_68 |>
     ))) |> 
     filter(!str_detect(name, "v."))
 
+write_csv(mods_boot_table, "./results/sunfish_mnts_bootstraps_1000_summary.csv")
+
 mods_boot_68_B <- mods_boot_68 |> 
   filter(grepl(paste(names(X_names_list), collapse = "|"), name)) |> 
   separate_wider_delim(cols = name, delim = ".", names = c("cov", "name")) |>
   mutate(name = str_replace_all(name, 
     pattern = "y2|y3|y4|y5|y6", 
     replacement = function(x) case_when(
-      x == "y2" ~ "_P.strobu_",
-      x == "y3" ~ "_Tsuga_",
-      x == "y4" ~ "_Fagus_",
-      x == "y5" ~ "_Quercus_",
-      x == "y6" ~ "_Betula_",
+      x == "y2" ~ "*P.strobu*",
+      x == "y3" ~ "*Tsuga*",
+      x == "y4" ~ "*Fagus*",
+      x == "y5" ~ "*Quercus*",
+      x == "y6" ~ "*Betula*",
       TRUE ~ x  # Keep other values unchanged
     )))
 
@@ -530,10 +533,11 @@ mod_plots_B <- mods_boot_68_B |>
           facet_wrap(~ cov, labeller = as_labeller(X_names_list)) +
           theme_bw() +
           theme(
-            strip.text = element_markdown(size = 12),
+            strip.text = element_marquee(size = 12),
             strip.background = element_rect(fill = NA),
             legend.position = "bottom",
-            axis.text = element_markdown(size = 10, angle = 90),
+            axis.text.x = element_marquee(size = 10, angle = 90, hjust = 1, vjust = 0.5),
+            axis.text.y = element_text(size = 10),
             axis.title = element_text(size = 10),
             legend.text = element_text(size = 8) 
   )
@@ -541,6 +545,9 @@ mod_plots_B <- mods_boot_68_B |>
 
 reduce(mod_plots_B, `+`)
 
+walk(c("svg", "png"), \(ext) ggsave(mod_plots_B$no_int,
+  filename = paste0("./figures/no_int.", ext),
+  width = 170, height = 200, units = "mm", dpi = 300))
 
 ## David comments
 
@@ -556,10 +563,11 @@ mod_plots_B <- mods_boot_68_B |>
           facet_wrap(~ cov, labeller = as_labeller(X_names_list)) +
           theme_bw() +
           theme(
-            strip.text = element_markdown(size = 12),
+            strip.text = element_marquee(size = 12),
             strip.background = element_rect(fill = NA),
             legend.position = "bottom",
-            axis.text = element_markdown(size = 10, angle = 90),
+            axis.text.x = element_marquee(size = 10, angle = 90, hjust = 1, vjust = 0.5),
+            axis.text.y = element_text(size = 10),
             axis.title = element_text(size = 10),
             legend.text = element_text(size = 8) 
   )
@@ -609,7 +617,7 @@ mod_plots_C <- mods_boot_68_C |>
           # facet_wrap(~ cov, labeller = as_labeller(X_names_list)) +
           theme_bw() +
           theme(
-            strip.text = element_markdown(size = 8),
+            strip.text = element_marquee(size = 8),
             strip.background = element_rect(fill = NA),
             legend.position = "bottom",
             axis.text = element_text(size = 8, angle = 90),
@@ -645,8 +653,8 @@ ggplot(sunfish_grouped_long_prop |> filter(variablename != "other"),
        aes(x = age, y = prop, fill = variablename)) +
   geom_area(position = "stack") +
   scale_fill_manual(values = colour_codes) +
-  scale_x_reverse(breaks = scales::breaks_pretty(n = 6))  
-theme_minimal() +
+  scale_x_reverse(breaks = scales::breaks_pretty(n = 6))  +
+  theme_minimal() +
   theme(
     text = element_text(size = 10),
   )
